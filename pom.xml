@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.5.5</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>com.meew</groupId>
+  <artifactId>lmg-mem</artifactId>
+  <version>0.9.103</version>
+  <packaging>pom</packaging>
+  <modules>
+    <module>lmg-mem-core</module>
+    <module>lmg-mem-app</module>
+  </modules>
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
+  <name>lmg-mem</name>
+  <description>LMG 记忆体服务（PostgreSQL 主数据 + pgvector 派生索引）。聚合根：lmg-mem-core 记忆域库 + lmg-mem-app 单机版启动器</description>
+
+  <properties>
+    <java.version>21</java.version>
+  </properties>
+
+  <build>
+    <plugins>
+      <!-- Fail fast with a readable message when mvn runs on the PATH JDK (8) instead
+           of the project toolchain: without this, surefire dies on class file version. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce-java-21</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <requireJavaVersion>
+                  <version>[21,)</version>
+                  <message>lmg-mem needs JDK 21+. In PowerShell, first: . .\scripts\env.ps1 (points JAVA_HOME to the machine's JDK 23) -- otherwise mvn runs on the PATH JDK 8.</message>
+                </requireJavaVersion>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

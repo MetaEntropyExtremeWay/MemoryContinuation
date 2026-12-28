@@ -1,0 +1,206 @@
+spring:
+  application:
+    name: lmg-mem
+  datasource:
+    # 本地开发缺省指向便携 PG 实例（dev/pgdata，端口 5433 避让本机可能存在的 5432 服务）；
+    # 交付 / 容器环境经 env 覆盖。
+    url: ${LMG_MEM_DB_URL:jdbc:postgresql://127.0.0.1:5433/lmg_mem}
+    username: ${LMG_MEM_DB_USER:lmg}
+    password: ${LMG_MEM_DB_PASSWORD:lmg}
+  flyway:
+    enabled: true
+
+server:
+  port: ${LMG_MEM_PORT:8080}
+
+lmg:
+  mem:
+    # HTTP Bearer 鉴权（缺省关 = 零配置直连）：设 LMG_MEM_TOKEN 后，除
+    # /actuator/health（探活免鉴权）外一切端点须带 Authorization: Bearer <同值>，
+    # 缺失 / 不符 401。服务端校验与客户端携带同名同值——一个变量全链生效。
+    token: ${LMG_MEM_TOKEN:}
+    embed:
+      # stub（缺省，确定性 hash 向量，开发期全链路可测）/ openai（OpenAI 兼容 /embeddings，真实现）
+      provider: ${LMG_MEM_EMBED_PROVIDER:stub}
+      base-url: ${LMG_MEM_EMBED_BASE_URL:}
+      api-key: ${LMG_MEM_EMBED_API_KEY:}
+      model: ${LMG_MEM_EMBED_MODEL:}
+      # 目标向量维度（缺省 0 = 不随请求发送：自部署口径服务端默认即目标维度）。
+      # 云 API 多档维度模型（如百炼）须显式指定对齐 VECTOR(2560)，否则服务端缺省
+      # 维度错配、异维插入报错；探活期校验返回维度与此值一致（required=true 错配拒启）
+      dimensions: ${LMG_MEM_EMBED_DIMENSIONS:0}
+      # 客户端快速重试（首次之后的额外尝试次数，0=关）：仅瞬时类错（连接/读超时、5xx、429）
+      # 立即重试，4xx/形状错照抛。云端点间歇抖动不升格 outbox 退避周期
+      retries: ${LMG_MEM_EMBED_RETRIES:1}
+      # 单次 HTTP 超时（连接/读同值，ms）。超时链排序：此值 × (1+retries) 须小于
+      # 调用方客户端的 HTTP 超时——慢端点下调用方拿到的是降级结果（向量路 0 分）
+      # 而不是客户端先断报「服务不可达」
+      timeout-ms: ${LMG_MEM_EMBED_TIMEOUT_MS:5000}
+      # 语义盲防线（缺省 false）：true 时 stub 拒启、openai 启动探活失败拒启——
+      # 评测 / 生产 ingest 前置；探活结果与 provider 见 health 端点 embed 组件
+      required: ${LMG_MEM_EMBED_REQUIRED:false}
+    worker:
+      # 异步索引：消费 outbox pending 事件；开源版缺省开，测试/特殊场合可关
+      enabled: ${LMG_MEM_WORKER_ENABLED:true}
+      interval-ms: ${LMG_MEM_WORKER_INTERVAL_MS:1000}
+      batch: ${LMG_MEM_WORKER_BATCH:32}
+      # 批内并行度：embed 为 IO 密集（串行实测 ~3 ops/s 是灌库吞吐瓶颈），批内多事件
+      # 并行向量化提速；事件事务内含 embed 调用即占连接，须 < 数据源连接池上限
+      # （Hikari 缺省 10）。缺省 1 = 串行，零配置行为不变
+      concurrency: ${LMG_MEM_WORKER_CONCURRENCY:1}
+      # 失败退避：base 左移已试次数-1（5s/10s/20s/…）；达 max-retries 置 dead + ERROR 告警
+      backoff-base-ms: ${LMG_MEM_WORKER_BACKOFF_BASE_MS:5000}
+      max-retries: ${LMG_MEM_WORKER_MAX_RETRIES:5}
+    search:
+      # 融合权重（finalScore = Σ w×信号，缺省 0.60/0.15/0.15/0.10）
+      weights:
+        vector: ${LMG_MEM_SEARCH_WEIGHT_VECTOR:0.60}
+        fulltext: ${LMG_MEM_SEARCH_WEIGHT_FULLTEXT:0.15}
+        importance: ${LMG_MEM_SEARCH_WEIGHT_IMPORTANCE:0.15}
+        freshness: ${LMG_MEM_SEARCH_WEIGHT_FRESHNESS:0.10}
+      topk-default: ${LMG_MEM_SEARCH_TOPK_DEFAULT:8}
+      topk-max: ${LMG_MEM_SEARCH_TOPK_MAX:32}
+      # 恒注入区预算（load-context ambient 区：is@非 session 层）——服务端缺省，
+      # 请求 ambient_topk 可覆盖（0 = 区关）；溢出行不预注入、search 仍可达。
+      # 区里 root 层排在 project 层前面：root 层条目数达到区宽后 project 层一条不注入，
+      # 往 root 存稳定约定多的部署要按 root 条目数留出余量；不得超过 topk-max
+      ambient-topk: ${LMG_MEM_SEARCH_AMBIENT_TOPK:10}
+      # 每路候选数 = topk × 倍数（三路各自 SQL top-N 后 Java 融合）
+      candidate-multiplier: ${LMG_MEM_SEARCH_CANDIDATE_MULTIPLIER:4}
+      # 非 name 精确项的最低「证据分」（vector+fulltext 加权；name 命中越过此阈值）。
+      # importance/freshness 先验只参与排序不抬门槛（新鲜行先验底分 ≈0.19，
+      # 门槛卡全分时词面无关行全员入围并被命中强化）
+      min-score: ${LMG_MEM_SEARCH_MIN_SCORE:0.05}
+      # 准入第二条件（满足其一即入围）：全文路词项命中数 ≥ 此值。
+      # 词面路证据分封顶仅 fulltext 权重（0.15），向量缺位时真部分交叠
+      # （2 bigram、包含率 0.25 → 证据 ≈0.04 < min_score）会被切——冷启动
+      # （刚固化即改写复述召回）断档；命中数按词项整词/bigram 数组成员计数，
+      # 填充三元组伪交叠计 0 不误入
+      min-matched-terms: ${LMG_MEM_SEARCH_MIN_MATCHED_TERMS:2}
+      # 响应 doc 截断长度（Token 预算）
+      doc-max-chars: ${LMG_MEM_SEARCH_DOC_MAX_CHARS:512}
+      # 多 query 融合 q[0]（原问句）保权：变体召回 total 按此折算后参与取最大
+      # （只动排序不动准入——evidence/matched 不折算，变体独有命中仍进榜）；1 = 关闭
+      variant-factor: ${LMG_MEM_SEARCH_VARIANT_FACTOR:0.9}
+      # deprecated 记忆降权系数（finalScore 与 load-context 评分再乘；1=不降权）
+      deprecated-factor: ${LMG_MEM_SEARCH_DEPRECATED_FACTOR:0.5}
+      # superseded（meta.superseded_by 非空——旧值已被新值替代）降权系数
+      # （finalScore 与 load-context 评分再乘；1=不降权；无 doc 尾缀——meta 透传即标注）
+      superseded-factor: ${LMG_MEM_SEARCH_SUPERSEDED_FACTOR:0.5}
+      # deprecated 记忆 doc 尾缀标注（仅呈现层；ASCII 断言场景可经 env 覆盖）
+      deprecated-suffix: ${LMG_MEM_SEARCH_DEPRECATED_SUFFIX:（可能失效）}
+      # freshness 衰减天数，按记忆直属 context 的 layer；default 兜底未知 layer；
+      # 与 lifecycle.layers.<layer>.decay-days 同口径（同一 τ 双面：排序 freshness 与
+      # 生命周期衰减），单调一面须两面同步
+      decay-days:
+        session: ${LMG_MEM_SEARCH_DECAY_SESSION:3}
+        project: ${LMG_MEM_SEARCH_DECAY_PROJECT:180}
+        root: ${LMG_MEM_SEARCH_DECAY_ROOT:365}
+        default: ${LMG_MEM_SEARCH_DECAY_DEFAULT:30}
+    function:
+      # /memories/get body 面频控（防刷语义：开源版无调用方身份，全局固定窗口计数，
+      # 只计命中解析——miss / 非 kind 的廉价拒绝不耗额度，探查性 miss 不吃光窗口）；0 = 关
+      rate-limit: ${LMG_MEM_FUNCTION_RATE_LIMIT:600}
+      # 窗口长度（可配短至亚秒，纯为测试翻滚验证）
+      rate-window-ms: ${LMG_MEM_FUNCTION_RATE_WINDOW_MS:60000}
+    schedule:
+      # 定时任务面：任务 = kind=funcall 记忆条目 + meta.schedule 键组（写走既有
+      # skill-save / destroy）；调度核在宿主、mem 只存储与薄端点
+      # 每任务执行历史滚动保留条数（run 行写入时顺带清理超额旧行）
+      runs-retention: ${LMG_MEM_SCHEDULE_RUNS_RETENTION:200}
+      # 任务 meta.events 滚动事件保留条数（调度核运行时补丁追加时截尾）
+      events-retention: ${LMG_MEM_SCHEDULE_EVENTS_RETENTION:50}
+    contexts:
+      # 可建 layer 白名单（开放枚举：新 layer 须配套生命周期策略，先经配置准入；
+      # root 在白名单内但创建侧拒建——根是种子节点）
+      layers: ${LMG_MEM_CONTEXTS_LAYERS:root,project,session}
+    lifecycle:
+      # 生命周期 job：activation 衰减 + 阈值 GC；关 = 配置即断路器
+      # （强化 / 失败上报不受此开关影响，仅 sweep 调度停）
+      enabled: ${LMG_MEM_LIFECYCLE_ENABLED:true}
+      interval-ms: ${LMG_MEM_LIFECYCLE_INTERVAL_MS:3600000}
+      initial-delay-ms: ${LMG_MEM_LIFECYCLE_INITIAL_DELAY_MS:60000}
+      # 强化分档（按信号强度；+δ 封顶 1.0）：
+      # 查询命中（中档）——search 命中行；load-context 非恒注入区行与 doc 面不强化
+      reinforce-delta: ${LMG_MEM_LIFECYCLE_REINFORCE_DELTA:0.05}
+      # body 取用（强档）——/memories/get body 面取 value 即执行，信号强于查询命中
+      body-reinforce-delta: ${LMG_MEM_LIFECYCLE_BODY_REINFORCE_DELTA:0.10}
+      # 注入（弱档）——load-context 恒注入区成员限定，不 bump updated_at（被注入非
+      # 被使用）。冻结护栏（启动校验拒启）：δ×τ÷冷却 的平衡值必须 < 0.6（晋升重置值，
+      # 否则恒注入区冻结无换血）；缺省 0.002×180d÷1d = 0.36
+      inject-reinforce-delta: ${LMG_MEM_LIFECYCLE_INJECT_REINFORCE_DELTA:0.002}
+      # 注入档冷却：同一行两次注入强化最小间隔（缺省 24h、下限 1h 拒启）——三个消费口
+      # （exo 会话级 / daemon prefill 每回合 / 服务端 GET）被同一冷却覆盖
+      ambient-reinforce-cooldown-ms: ${LMG_MEM_LIFECYCLE_AMBIENT_REINFORCE_COOLDOWN_MS:86400000}
+      # flow candidate 自动销毁 TTL（last_verified_at 超过即入 GC 候选；stable /
+      # deprecated 不自动销毁）。暂定 30 天——正式定值随运营步呈报。
+      flow-candidate-ttl-ms: ${LMG_MEM_LIFECYCLE_FLOW_CANDIDATE_TTL_MS:2592000000}
+      # 按 layer 生命周期参数（params(layer)，治理插件可整体替换裁决）：
+      # 层缺省一套 + kinds 按 kind 覆盖（覆盖格 null 字段沿用层缺省）——通用规则 +
+      # 特定例外矩阵。exempt = 该格不衰减不自动 GC（遗忘权 destroy / 人工清理 / flow
+      # candidate TTL / 任务 deadline 等显式死亡通道不受限）；decay-days 与 search
+      # freshness 衰减同口径；promotion-threshold 晋升候选线（activation 严格大于此值
+      # 入 scan 候选，消费点 /lifecycle/promotion-scan → promote 会话收尾流）。
+      # 缺省矩阵：root 整层 exempt（管理员治理面）、project/session 全类型用进废退；
+      # 恢复某格结构性永存走 kinds 覆盖（如 project 下 kinds: {defn: {exempt: true}}）。
+      # τ 语义：不用 τ 天剩 37%；GC horizon ≈ 4.09×τ（project 180d → 约 2 年、
+      # session 3d → 约 12 天）。
+      # session 层 promotion-threshold 0.7（校准：证据分门槛收紧后无关命中不再计强化，0.8 需 5 次真命中、
+      # 个人量级几乎达不到；批量 LLM 评估才是质量闸，预滤放宽安全——预批准 activation 1.0 恒过线）
+      layers:
+        session:  {decay-days: 3, gc-threshold: 0.01, max-failed-count: 3, promotion-threshold: 0.7}
+        project:  {decay-days: 180, gc-threshold: 0.01, max-failed-count: 5, promotion-threshold: 0.8}
+        root:     {decay-days: 365, gc-threshold: 0.01, max-failed-count: 5, exempt: true}
+        default:  {decay-days: 30, gc-threshold: 0.01, max-failed-count: 3, promotion-threshold: 0.8}
+    verbatim:
+      # 原文层 TTL GC（生命周期自管，不进条目面 activation sweep——两类两物）；
+      # 关 = 配置即断路器（写 / 检索 / 时间序读面不受影响，仅清扫调度停）
+      gc-enabled: ${LMG_MEM_VERBATIM_GC_ENABLED:true}
+      gc-interval-ms: ${LMG_MEM_VERBATIM_GC_INTERVAL_MS:3600000}
+      gc-initial-delay-ms: ${LMG_MEM_VERBATIM_GC_INITIAL_DELAY_MS:60000}
+      # 过期阈值：created_at 距今超过即硬删（30 天缺省）。锚 created_at 而非 ts
+      # ——ts 客户端可带原会话时刻（回放 / 补写），锚它会让补写语料写入即过期
+      ttl-ms: ${LMG_MEM_VERBATIM_TTL_MS:2592000000}
+      # 检索评分融合形态：weighted（缺省）= 向量权重×向量相似度 + 词面权重×词面
+      # 包含率——词面是包含率信号，长行对常见词项系统性高命中，两路取优会被单一
+      # 强路独占排序；max = 旧形态回拨位（两路取优，单一强路即成立）。非法值启动即拒
+      fusion: ${LMG_MEM_VERBATIM_FUSION:weighted}
+      # weighted 形态两路权重（缺省 = 词面 0.60 / 向量 0.40；
+      # max 形态不消费，域 [0,1] 照校验）
+      vector-weight: ${LMG_MEM_VERBATIM_VECTOR_WEIGHT:0.40}
+      fulltext-weight: ${LMG_MEM_VERBATIM_FULLTEXT_WEIGHT:0.60}
+      # 语义聚团 job（按会话重算块图划分 → meta.engram 团号重盖，检索同团附带消费）；
+      # 关 = 配置即断路器 + 测试隔离位（写 / 检索不受影响，附带面按行内既有团号走）
+      cluster-enabled: ${LMG_MEM_VERBATIM_CLUSTER_ENABLED:true}
+      cluster-interval-ms: ${LMG_MEM_VERBATIM_CLUSTER_INTERVAL_MS:30000}
+      cluster-initial-delay-ms: ${LMG_MEM_VERBATIM_CLUSTER_INITIAL_DELAY_MS:60000}
+      # 聚团四参数（缺省 = 上游原参 = 对拍基线；调参即离开 bench 验证形态）：
+      # k = 每块候选边数 / max-size = 团规模软上限 / lookback = 相似边回看窗 /
+      # min-chars = 参与建边的最小文本长度。非法值启动即拒
+      cluster:
+        k: ${LMG_MEM_VERBATIM_CLUSTER_K:7}
+        max-size: ${LMG_MEM_VERBATIM_CLUSTER_MAX_SIZE:7}
+        lookback: ${LMG_MEM_VERBATIM_CLUSTER_LOOKBACK:49}
+        min-chars: ${LMG_MEM_VERBATIM_CLUSTER_MIN_CHARS:1}
+
+logging:
+  # 文件日志是单一真实来源（stdout 交付形态由拉起方丢弃、dev 由 services.ps1 不再重定向——
+  # 覆盖式重定向会截断历史堆栈，受控复现实测）。相对 CWD：dev=memory/logs/、
+  # 交付=交付目录 logs/。env 可覆盖路径。
+  file:
+    name: ${LMG_MEM_LOG_FILE:logs/lmg-mem.log}
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 7
+      total-size-cap: 70MB
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      # 自托管单用户形态，调试友好
+      show-details: always

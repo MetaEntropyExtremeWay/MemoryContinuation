@@ -1,0 +1,11 @@
+# 「快速开始」路径 A 的起库文件（pgvector 官方镜像）。
+# 端口 5433 与便携开发库对齐（避让机器上可能已存在的 5432 服务）。
+services:
+  lmg-mem-db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: lmg
+      POSTGRES_PASSWORD: lmg
+      POSTGRES_DB: lmg_mem
+    ports:
+      - "5433:5432"

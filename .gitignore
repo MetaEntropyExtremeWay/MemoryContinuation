@@ -1,0 +1,20 @@
+# 构建产物——README.md 例外：就地在 build 目录维护的说明
+target/
+build/*
+!build/README.md
+
+# 运行产物（本地生成，不入库）
+logs/
+dev/
+
+# 本地回滚备份与私有配置（含密钥，绝不入库）
+.env
+scripts/env.local.ps1
+backup/
+
+# IDE / 系统杂物
+.idea/
+*.iml
+Thumbs.db
+.DS_Store
+.env.bak*

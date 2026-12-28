@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.meew</groupId>
+    <artifactId>lmg-mem</artifactId>
+    <version>0.9.103</version>
+  </parent>
+
+  <artifactId>lmg-mem-app</artifactId>
+  <name>lmg-mem-app</name>
+  <description>单机版 Spring Boot 启动器：入口 MemApplication + application.yml（静态 token 鉴权经 lmg.mem.token 启用，过滤器在 core），打成可执行 fat jar</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.meew</groupId>
+      <artifactId>lmg-mem-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <!-- 交付 / 运维脚本按 lmg-mem-<version>.jar 找 newest 启动（见 scripts/services.ps1），
+         模块坐标仍是 lmg-mem-app——finalName 只定产物文件名 -->
+    <finalName>lmg-mem-${project.version}</finalName>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>
